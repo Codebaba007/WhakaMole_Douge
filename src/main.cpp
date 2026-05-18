@@ -50,6 +50,7 @@ const char* fShader = "#version 330 core\n"
 "void main() {\n"
 "   vec4 texColor = texture(ourTexture, TexCoord);\n"
 "   if(texColor.a < 0.1) discard;\n" 
+"   if(texColor.r > 0.9 && texColor.g > 0.9 && texColor.b > 0.9) discard;\n"
 "   FragColor = texColor * overlayColor;\n"
 "}";
 
