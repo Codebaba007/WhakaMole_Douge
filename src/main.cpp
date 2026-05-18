@@ -9,8 +9,8 @@
 
 #include <iostream>
 #include <ctime>
+#include <vector>
 
-// --- Settings ---
 const unsigned int SCR_WIDTH = 800;
 const unsigned int SCR_HEIGHT = 600;
 
@@ -26,14 +26,12 @@ struct Mole {
 Mole mole;
 int score = 0;
 
-// A 3x3 grid of positions for the "holes"
 glm::vec2 holes[9] = {
-    glm::vec2(-0.5f,  0.5f), glm::vec2(0.0f,  0.5f), glm::vec2(0.5f,  0.5f), // Top row
-    glm::vec2(-0.5f,  0.0f), glm::vec2(0.0f,  0.0f), glm::vec2(0.5f,  0.0f), // Middle row
-    glm::vec2(-0.5f, -0.5f), glm::vec2(0.0f, -0.5f), glm::vec2(0.5f, -0.5f)  // Bottom row
+    glm::vec2(-0.6f,  0.6f), glm::vec2(0.0f,  0.6f), glm::vec2(0.6f,  0.6f), 
+    glm::vec2(-0.6f,  0.0f), glm::vec2(0.0f,  0.0f), glm::vec2(0.6f,  0.0f), 
+    glm::vec2(-0.6f, -0.6f), glm::vec2(0.0f, -0.6f), glm::vec2(0.6f, -0.6f)  
 };
 
-// --- Shaders ---
 const char* vShader = "#version 330 core\n"
 "layout (location = 0) in vec3 aPos;\n"
 "layout (location = 1) in vec2 aTexCoord;\n"
@@ -47,22 +45,44 @@ const char* vShader = "#version 330 core\n"
 const char* fShader = "#version 330 core\n"
 "out vec4 FragColor;\n"
 "in vec2 TexCoord;\n"
-"uniform sampler2D moleTexture;\n"
+"uniform sampler2D ourTexture;\n"
 "uniform vec4 overlayColor;\n"
 "void main() {\n"
-"   vec4 texColor = texture(moleTexture, TexCoord);\n"
+"   vec4 texColor = texture(ourTexture, TexCoord);\n"
 "   if(texColor.a < 0.1) discard;\n" 
 "   FragColor = texColor * overlayColor;\n"
 "}";
 
-// Utility to reset the mole to a new spot
 void spawnMole(float now) {
-    int holeIndex = rand() % 9; // Pick a random hole (0 through 8)
+    int holeIndex = rand() % 9;
     mole.x = holes[holeIndex].x;
-    mole.y = holes[holeIndex].y;
+    mole.y = holes[holeIndex].y + 0.1f; // Slightly above hole center
     mole.scale = 1.0f;
     mole.hit = false;
     mole.spawnTime = now;
+}
+
+unsigned int loadTexture(char const * path) {
+    unsigned int textureID;
+    glGenTextures(1, &textureID);
+    
+    int width, height, nrComponents;
+    unsigned char *data = stbi_load(path, &width, &height, &nrComponents, 0);
+    if (data) {
+        GLenum format = (nrComponents == 4) ? GL_RGBA : GL_RGB;
+        glBindTexture(GL_TEXTURE_2D, textureID);
+        glTexImage2D(GL_TEXTURE_2D, 0, format, width, height, 0, format, GL_UNSIGNED_BYTE, data);
+        glGenerateMipmap(GL_TEXTURE_2D);
+        glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_S, GL_CLAMP_TO_EDGE);
+        glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_T, GL_CLAMP_TO_EDGE);
+        glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_LINEAR_MIPMAP_LINEAR);
+        glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_LINEAR);
+        stbi_image_free(data);
+    } else {
+        std::cout << "Texture failed to load at path: " << path << std::endl;
+        stbi_image_free(data);
+    }
+    return textureID;
 }
 
 int main() {
@@ -73,33 +93,19 @@ int main() {
     if (!window) { glfwTerminate(); return -1; }
     glfwMakeContextCurrent(window);
     if (!gladLoadGLLoader((GLADloadproc)glfwGetProcAddress)) return -1;
+    
+    // Hide the OS cursor so we can draw our own hammer
+    glfwSetInputMode(window, GLFW_CURSOR, GLFW_CURSOR_HIDDEN);
 
-    // 1. Transparency & Alpha Blending
     glEnable(GL_BLEND);
     glBlendFunc(GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA);
 
-    // 2. Texture Loading (mole.png or mole.gif)
-    unsigned int texture;
-    glGenTextures(1, &texture);
-    glBindTexture(GL_TEXTURE_2D, texture);
-    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_LINEAR_MIPMAP_LINEAR);
-    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_LINEAR);
-
-    int width, height, nrChannels;
     stbi_set_flip_vertically_on_load(true);
-    // Make sure you have a real image file named "wack-mole.gif" or ".png" in your project folder!
-    unsigned char *data = stbi_load("wack-mole.gif", &width, &height, &nrChannels, 0);
-    if (data) {
-        GLenum format = (nrChannels == 4) ? GL_RGBA : GL_RGB;
-        glPixelStorei(GL_UNPACK_ALIGNMENT, 1);
-        glTexImage2D(GL_TEXTURE_2D, 0, format, width, height, 0, format, GL_UNSIGNED_BYTE, data);
-        glGenerateMipmap(GL_TEXTURE_2D);
-    } else {
-        std::cout << "Texture error: " << stbi_failure_reason() << std::endl;
-    }
-    stbi_image_free(data);
+    unsigned int texBg = loadTexture("assets/bg_grass.png");
+    unsigned int texHole = loadTexture("assets/hole.png");
+    unsigned int texMole = loadTexture("assets/mole.png");
+    unsigned int texHammer = loadTexture("assets/hammer.png");
 
-    // 3. Quad Geometry
     float vertices[] = {
          0.5f,  0.5f, 0.0f,  1.0f, 1.0f,
          0.5f, -0.5f, 0.0f,  1.0f, 0.0f,
@@ -116,77 +122,89 @@ int main() {
     glVertexAttribPointer(0, 3, GL_FLOAT, GL_FALSE, 5 * sizeof(float), (void*)0); glEnableVertexAttribArray(0);
     glVertexAttribPointer(1, 2, GL_FLOAT, GL_FALSE, 5 * sizeof(float), (void*)(3 * sizeof(float))); glEnableVertexAttribArray(1);
 
-    // 4. Shaders
     unsigned int vs = glCreateShader(GL_VERTEX_SHADER); glShaderSource(vs, 1, &vShader, NULL); glCompileShader(vs);
     unsigned int fs = glCreateShader(GL_FRAGMENT_SHADER); glShaderSource(fs, 1, &fShader, NULL); glCompileShader(fs);
     unsigned int program = glCreateProgram(); glAttachShader(program, vs); glAttachShader(program, fs); glLinkProgram(program);
 
-    // Start game
     spawnMole((float)glfwGetTime());
     static bool mousePressedLastFrame = false; 
 
-    // --- Render Loop ---
     while (!glfwWindowShouldClose(window)) {
         float now = (float)glfwGetTime();
 
-        // Background Color (Grass)
-        glClearColor(0.2f, 0.4f, 0.2f, 1.0f);
+        glClearColor(0.0f, 0.0f, 0.0f, 1.0f);
         glClear(GL_COLOR_BUFFER_BIT);
 
-        // --- Game State & Logic ---
         bool mousePressedNow = glfwGetMouseButton(window, GLFW_MOUSE_BUTTON_LEFT) == GLFW_PRESS;
+        double mx, my; glfwGetCursorPos(window, &mx, &my);
+        float xNDC = (2.0f * (float)mx) / SCR_WIDTH - 1.0f;
+        float yNDC = 1.0f - (2.0f * (float)my) / SCR_HEIGHT;
 
         if (mole.hit) {
-            // Shrink the mole into the hole
             if (mole.scale > 0.0f) mole.scale -= 0.1f; 
-            
-            // Wait a brief moment, then spawn a new one
-            if (now - mole.hitTime > 0.3f) {
-                spawnMole(now);
-            }
+            if (now - mole.hitTime > 0.3f) spawnMole(now);
         } else {
-            // Respawn if time runs out
             if (now - mole.spawnTime > mole.lifeSpan) {
                 std::cout << "Missed! Mole got away.\n";
                 spawnMole(now);
             }
 
-            // Click Detection (Debounced)
             if (mousePressedNow && !mousePressedLastFrame) {
-                double mx, my; glfwGetCursorPos(window, &mx, &my);
-                float xNDC = (2.0f * (float)mx) / SCR_WIDTH - 1.0f;
-                float yNDC = 1.0f - (2.0f * (float)my) / SCR_HEIGHT;
-
-                if (glm::distance(glm::vec2(xNDC, yNDC), glm::vec2(mole.x, mole.y)) < 0.2f) {
+                if (glm::distance(glm::vec2(xNDC, yNDC), glm::vec2(mole.x, mole.y)) < 0.3f) {
                     mole.hit = true;
                     mole.hitTime = now;
                     score++;
-                    
                     std::cout << "WHACK! Score: " << score << std::endl;
-
-                    // Make the game harder
-                    if (mole.lifeSpan > 0.6f) {
-                        mole.lifeSpan -= 0.05f; 
-                    }
+                    if (mole.lifeSpan > 0.6f) mole.lifeSpan -= 0.05f; 
                 }
             }
         }
         mousePressedLastFrame = mousePressedNow;
 
-        // --- Drawing ---
         glUseProgram(program);
-        glm::mat4 model = glm::mat4(1.0f);
-        model = glm::translate(model, glm::vec3(mole.x, mole.y, 0.0f));
-        model = glm::scale(model, glm::vec3(0.4f * mole.scale)); 
-        
-        glUniformMatrix4fv(glGetUniformLocation(program, "transform"), 1, GL_FALSE, glm::value_ptr(model));
-        
-        // Flash bright when hit
-        if (mole.hit) glUniform4f(glGetUniformLocation(program, "overlayColor"), 2.0f, 2.0f, 2.0f, 1.0f);
-        else glUniform4f(glGetUniformLocation(program, "overlayColor"), 1.0f, 1.0f, 1.0f, 1.0f);
-
-        glBindTexture(GL_TEXTURE_2D, texture);
+        glUniform4f(glGetUniformLocation(program, "overlayColor"), 1.0f, 1.0f, 1.0f, 1.0f);
         glBindVertexArray(VAO);
+
+        // 1. Draw Background
+        glBindTexture(GL_TEXTURE_2D, texBg);
+        glm::mat4 modelBg = glm::scale(glm::mat4(1.0f), glm::vec3(2.0f, 2.0f, 1.0f)); 
+        glUniformMatrix4fv(glGetUniformLocation(program, "transform"), 1, GL_FALSE, glm::value_ptr(modelBg));
+        glDrawElements(GL_TRIANGLES, 6, GL_UNSIGNED_INT, 0);
+
+        // 2. Draw Holes
+        glBindTexture(GL_TEXTURE_2D, texHole);
+        for(int i = 0; i < 9; i++) {
+            glm::mat4 modelHole = glm::translate(glm::mat4(1.0f), glm::vec3(holes[i].x, holes[i].y, 0.0f));
+            modelHole = glm::scale(modelHole, glm::vec3(0.4f)); 
+            glUniformMatrix4fv(glGetUniformLocation(program, "transform"), 1, GL_FALSE, glm::value_ptr(modelHole));
+            glDrawElements(GL_TRIANGLES, 6, GL_UNSIGNED_INT, 0);
+        }
+
+        // 3. Draw Mole
+        glBindTexture(GL_TEXTURE_2D, texMole);
+        if (mole.hit) glUniform4f(glGetUniformLocation(program, "overlayColor"), 2.0f, 0.5f, 0.5f, 1.0f);
+        else glUniform4f(glGetUniformLocation(program, "overlayColor"), 1.0f, 1.0f, 1.0f, 1.0f);
+        
+        float popOffset = 0.0f;
+        if (!mole.hit) {
+            float progress = (now - mole.spawnTime) / mole.lifeSpan;
+            popOffset = sin(progress * 3.14159f) * 0.15f; 
+        }
+        
+        glm::mat4 modelMole = glm::translate(glm::mat4(1.0f), glm::vec3(mole.x, mole.y + popOffset, 0.0f));
+        modelMole = glm::scale(modelMole, glm::vec3(0.4f * mole.scale)); 
+        glUniformMatrix4fv(glGetUniformLocation(program, "transform"), 1, GL_FALSE, glm::value_ptr(modelMole));
+        glDrawElements(GL_TRIANGLES, 6, GL_UNSIGNED_INT, 0);
+
+        // 4. Draw Hammer Cursor
+        glBindTexture(GL_TEXTURE_2D, texHammer);
+        glUniform4f(glGetUniformLocation(program, "overlayColor"), 1.0f, 1.0f, 1.0f, 1.0f);
+        glm::mat4 modelHammer = glm::translate(glm::mat4(1.0f), glm::vec3(xNDC + 0.15f, yNDC - 0.15f, 0.0f));
+        if (mousePressedNow) {
+            modelHammer = glm::rotate(modelHammer, glm::radians(45.0f), glm::vec3(0.0f, 0.0f, 1.0f));
+        }
+        modelHammer = glm::scale(modelHammer, glm::vec3(0.5f));
+        glUniformMatrix4fv(glGetUniformLocation(program, "transform"), 1, GL_FALSE, glm::value_ptr(modelHammer));
         glDrawElements(GL_TRIANGLES, 6, GL_UNSIGNED_INT, 0);
 
         glfwSwapBuffers(window);
