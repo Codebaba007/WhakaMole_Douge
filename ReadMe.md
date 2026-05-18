@@ -1,3 +1,6 @@
+# WhakaMole Demo
+
+![WhakaMole Demo](wack-mole.gif)
 
 # Setup
 
