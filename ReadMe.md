@@ -1,6 +1,10 @@
 # WhakaMole Demo
 
-![WhakaMole Demo](wack-mole.gif)
+
+
+https://github.com/user-attachments/assets/f31aa368-6b9f-43b7-b25b-900e9d993ada
+
+
 
 # Setup
 
